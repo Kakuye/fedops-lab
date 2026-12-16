@@ -1,0 +1,186 @@
+# SimpleSAMLphp IdP (behind Traefik) - Ubuntu 24.04
+
+Installs SimpleSAMLphp as a SAML Identity Provider on the same server. Apache listens locally on `127.0.0.1:8081`; Traefik terminates TLS and routes `https://idp.lab.ethernet.edu.et`.
+
+## 1. Prerequisites
+
+- Traefik running (see [../traefik/README.md](../traefik/README.md))
+- OpenLDAP running (see [../ldap/openldap.md](../ldap/openldap.md))
+- DNS: `idp.lab.ethernet.edu.et` -> server IP
+- Replace placeholders: `idp.lab.ethernet.edu.et`, `ethernet.edu.et`, `dc=ethernet,dc=edu,dc=et`
+
+## 2. Install packages
+
+```bash
+sudo apt update
+sudo apt install -y git zip unzip curl cron rsyslog logrotate \
+  apache2 php php-mbstring php-date php-intl php-xml php-curl php-ldap \
+  libpcre3 libpcre3-dev zlib1g-dev
+```
+
+Install Composer (if not already installed):
+
+```bash
+wget "https://getcomposer.org/installer" -O /tmp/composer-setup.php
+sudo php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer
+```
+
+## 3. Install SimpleSAMLphp
+
+```bash
+sudo mkdir -p /var/simplesamlphp/{cert,config,metadata,data,log}
+cd /var/simplesamlphp
+sudo composer require simplesamlphp/simplesamlphp --update-no-dev
+sudo cp vendor/simplesamlphp/simplesamlphp/config/config.php.dist config/config.php
+sudo cp vendor/simplesamlphp/simplesamlphp/metadata/saml20-idp-hosted.php.dist metadata/saml20-idp-hosted.php
+sudo chown -R www-data:www-data /var/simplesamlphp
+```
+
+## 4. Apache vhost (local-only behind Traefik)
+
+Make Apache listen only on localhost port 8081 (so Traefik can own 80/443):
+
+```bash
+sudo bash -c 'cat > /etc/apache2/ports.conf <<CONF
+# Managed for FedOps single-server lab (Traefik fronts public traffic)
+Listen 127.0.0.1:8081
+Listen 127.0.0.1:8082
+CONF'
+```
+
+Create `/etc/apache2/sites-available/idp.lab.ethernet.edu.et.conf`:
+
+```apache
+<VirtualHost 127.0.0.1:8081>
+    ServerName idp.lab.ethernet.edu.et
+    DocumentRoot /var/www/html/idp.lab.ethernet.edu.et
+
+    Alias /simplesaml /var/simplesamlphp/vendor/simplesamlphp/simplesamlphp/public
+
+    <Directory /var/simplesamlphp/vendor/simplesamlphp/simplesamlphp/public>
+        Require all granted
+        Options FollowSymLinks
+        AllowOverride None
+    </Directory>
+
+    # Tell PHP/SSP the original scheme/host from Traefik
+    SetEnvIf X-Forwarded-Proto "https" HTTPS=on
+    RequestHeader set X-Forwarded-Proto "https" early
+
+    ErrorLog ${APACHE_LOG_DIR}/idp-error.log
+    CustomLog ${APACHE_LOG_DIR}/idp-access.log combined
+</VirtualHost>
+```
+
+Enable required modules/site:
+
+```bash
+sudo mkdir -p /var/www/html/idp.lab.ethernet.edu.et
+echo '<h1>IdP host</h1>' | sudo tee /var/www/html/idp.lab.ethernet.edu.et/index.html
+sudo a2enmod alias headers rewrite
+sudo a2dissite 000-default.conf || true
+sudo a2ensite idp.lab.ethernet.edu.et.conf
+sudo apache2ctl configtest
+sudo systemctl restart apache2
+```
+
+## 5. Configure SimpleSAMLphp (`config/config.php`)
+
+Edit `/var/simplesamlphp/config/config.php` (key settings):
+
+```php
+'baseurlpath' => 'https://idp.lab.ethernet.edu.et/simplesaml/',
+'certdir' => '/var/simplesamlphp/cert/',
+'loggingdir' => '/var/simplesamlphp/log/',
+'datadir' => '/var/simplesamlphp/data/',
+'tempdir' => '/var/simplesamlphp/tmp/',
+'technicalcontact_name' => 'FedOps Lab Admin',
+'technicalcontact_email' => 'admin@ethernet.edu.et',
+'timezone' => 'UTC',
+'secretsalt' => '<RANDOM-HEX-SALT>',
+'auth.adminpassword' => '<ADMIN-PASSWORD>',
+'admin.checkforupdates' => false,
+'showerrors' => false,
+'errorreporting' => false,
+'enable.saml20-idp' => true,
+'trusted.url.domains' => ['idp.lab.ethernet.edu.et', 'sp.lab.ethernet.edu.et'],
+```
+
+Create temp dir:
+
+```bash
+sudo mkdir -p /var/simplesamlphp/tmp && sudo chown -R www-data:www-data /var/simplesamlphp/tmp
+```
+
+## 6. Configure LDAP authsource
+
+Enable the ldap module and configure `vendor/simplesamlphp/simplesamlphp/config/authsources.php` (copy into `/var/simplesamlphp/config/authsources.php` if you keep a custom config layout) or edit the effective authsources file.
+
+Example (place in the active `config/authsources.php` used by SSP):
+
+```php
+<?php
+$config = [
+    'admin' => [ 'core:AdminPassword' ],
+
+    'ldap-auth' => [
+        'ldap:Ldap',
+        'connection_string' => 'ldap://127.0.0.1',
+        'dnpattern' => 'uid=%username%,ou=people,dc=ethernet,dc=edu,dc=et',
+        'search.enable' => true,
+        'search.base' => 'ou=people,dc=ethernet,dc=edu,dc=et',
+        'search.username' => 'cn=idpuser,ou=system,dc=ethernet,dc=edu,dc=et',
+        'search.password' => '<IDPUSER-PASSWORD>',
+        'attributes' => ['uid','cn','mail','givenName','sn','displayName','eduPersonPrincipalName','eduPersonScopedAffiliation','eduPersonAffiliation'],
+    ],
+];
+```
+
+Enable module (if needed):
+
+```bash
+cd /var/simplesamlphp
+sudo touch vendor/simplesamlphp/simplesamlphp/modules/ldap/default-enable
+```
+
+## 7. Configure IdP metadata
+
+Generate IdP signing cert:
+
+```bash
+cd /var/simplesamlphp/cert
+sudo openssl req -newkey rsa:3072 -new -x509 -days 1095 -nodes \
+  -out idp.crt -keyout idp.key -subj "/CN=idp.lab.ethernet.edu.et"
+sudo chown www-data:www-data idp.crt idp.key
+sudo chmod 640 idp.key
+```
+
+Edit `/var/simplesamlphp/metadata/saml20-idp-hosted.php`:
+
+```php
+<?php
+$metadata['https://idp.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php'] = [
+    'host' => '__DEFAULT__',
+    'privatekey' => 'idp.key',
+    'certificate' => 'idp.crt',
+    'auth' => 'ldap-auth',
+    'attributes.NameFormat' => 'urn:oasis:names:tc:SAML:2.0:attrname-format:uri',
+    'authproc' => [
+        100 => ['class' => 'core:AttributeMap', 'name2oid'],
+    ],
+];
+```
+
+## 8. Verify
+
+- Local Apache: `curl -I http://127.0.0.1:8081/simplesaml/`
+- Via Traefik: `https://idp.lab.ethernet.edu.et/simplesaml/`
+- Admin UI: `https://idp.lab.ethernet.edu.et/simplesaml/admin` (use `auth.adminpassword`)
+- Test LDAP authsource from the SSP admin "Test authentication sources" page.
+
+## 9. Next
+
+Register this IdP with your SP (or local test SP) by exchanging metadata:
+- IdP metadata: `https://idp.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php`
+
+Continue with [shibboleth-sp-eds.md](./shibboleth-sp-eds.md).
