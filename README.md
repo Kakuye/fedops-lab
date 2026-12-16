@@ -9,7 +9,7 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 - Single-server lab layout (one VM) instead of separate IdP/SP/RADIUS hosts.
 - Traefik terminates TLS and routes web traffic by hostname.
 - Apache runs behind Traefik on localhost-only ports (one instance, multiple vhosts).
-- Example domain scheme uses `lab.ethernet.edu.et` subdomains (replace with your real domain).
+- Example domain scheme uses `lab.ethernet.edu.et` subdomains (replace `xy` with your university short domain code and `ethernet.edu.et` with your real domain).
 - RADIUS/LDAP remain native services (not proxied by Traefik).
 
 ## Architecture
@@ -19,8 +19,8 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 | Traefik | Reverse proxy + TLS (ACME) | 80/tcp, 443/tcp | `https://*.lab.ethernet.edu.et` |
 | OpenLDAP | User directory | 389/tcp, 636/tcp | internal (`ldap.lab.ethernet.edu.et` / localhost) |
 | FreeRADIUS | eduroam RADIUS (IdP/SP role in lab) | 1812-1813/udp | RADIUS clients / FLRs |
-| Apache + SimpleSAMLphp | SAML Identity Provider | 127.0.0.1:8081 | `https://idp.lab.ethernet.edu.et` |
-| Apache + Shibboleth SP + EDS | SAML Service Provider + Discovery | 127.0.0.1:8082 | `https://sp.lab.ethernet.edu.et` |
+| Apache + SimpleSAMLphp | SAML Identity Provider | 127.0.0.1:8081 | `https://idp-xy.lab.ethernet.edu.et` |
+| Apache + Shibboleth SP + EDS | SAML Service Provider + Discovery | 127.0.0.1:8082 | `https://sp-xy.lab.ethernet.edu.et` |
 
 > RADIUS (UDP) and LDAP are not HTTP and are not routed through Traefik.
 
@@ -29,7 +29,7 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 - Ubuntu 24.04 LTS server (public IP recommended for Let's Encrypt).
 - DNS mapped to the Traefik server public IP:
   - `lab.ethernet.edu.et` -> Traefik public IP
-  - `*.lab.ethernet.edu.et` -> Traefik public IP (covers `idp.lab.ethernet.edu.et`, `sp.lab.ethernet.edu.et`, etc.)
+  - `*.lab.ethernet.edu.et` -> Traefik public IP (covers `idp-xy.lab.ethernet.edu.et`, `sp-xy.lab.ethernet.edu.et`, etc.)
 - Ports open: `80/tcp`, `443/tcp`, `1812/udp`, `1813/udp` (and `389/tcp` only if you need remote LDAP access).
 - Docker + Docker Compose plugin (for Traefik).
 - Root/sudo access.
@@ -39,8 +39,8 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 | Variable | Example | Notes |
 |---|---|---|
 | `BASE_DOMAIN` | `lab.ethernet.edu.et` | Your lab domain |
-| `IDP_FQDN` | `idp.lab.ethernet.edu.et` | IdP hostname |
-| `SP_FQDN` | `sp.lab.ethernet.edu.et` | SP hostname |
+| `IDP_FQDN` | `idp-xy.lab.ethernet.edu.et` | IdP hostname (`xy` = university short domain code) |
+| `SP_FQDN` | `sp-xy.lab.ethernet.edu.et` | SP hostname (`xy` = university short domain code) |
 | `ORG_DOMAIN` | `ethernet.edu.et` | Institutional/realm domain |
 | `LDAP_DN` | `dc=ethernet,dc=edu,dc=et` | Derived from `ORG_DOMAIN` |
 | `SERVER_IP` | `203.0.113.10` | Server public IP |

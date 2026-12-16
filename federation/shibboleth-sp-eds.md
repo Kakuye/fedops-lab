@@ -1,13 +1,13 @@
 # Shibboleth SP v3 + Embedded Discovery Service (behind Traefik) - Ubuntu 24.04
 
-Installs a Shibboleth Service Provider and the Embedded Discovery Service (EDS) on the same server. Apache listens locally on `127.0.0.1:8082`; Traefik terminates TLS and routes `https://sp.lab.ethernet.edu.et`.
+Installs a Shibboleth Service Provider and the Embedded Discovery Service (EDS) on the same server. Apache listens locally on `127.0.0.1:8082`; Traefik terminates TLS and routes `https://sp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
 
 ## 1. Prerequisites
 
 - Traefik running (see [../traefik/README.md](../traefik/README.md))
 - SimpleSAMLphp IdP running (see [./simplesamlphp-idp.md](./simplesamlphp-idp.md)) or another IdP
-- DNS: `sp.lab.ethernet.edu.et` -> server IP
-- Replace placeholders: `sp.lab.ethernet.edu.et`, `idp.lab.ethernet.edu.et`, `ethernet.edu.et`
+- DNS: `sp-xy.lab.ethernet.edu.et` -> server IP
+- Replace placeholders: `sp-xy.lab.ethernet.edu.et`, `idp-xy.lab.ethernet.edu.et`, `ethernet.edu.et`
 
 ## 2. Install packages
 
@@ -24,13 +24,13 @@ sudo apt install -y apache2 libapache2-mod-shib ntp openssl curl
 echo "Listen 127.0.0.1:8082" | sudo tee -a /etc/apache2/ports.conf
 ```
 
-Create `/etc/apache2/sites-available/sp.lab.ethernet.edu.et.conf`:
+Create `/etc/apache2/sites-available/sp-xy.lab.ethernet.edu.et.conf`:
 
 ```apache
 <VirtualHost 127.0.0.1:8082>
-    ServerName sp.lab.ethernet.edu.et
+    ServerName sp-xy.lab.ethernet.edu.et
     ServerAdmin admin@ethernet.edu.et
-    DocumentRoot /var/www/html/sp.lab.ethernet.edu.et
+    DocumentRoot /var/www/html/sp-xy.lab.ethernet.edu.et
 
     # Preserve original scheme from Traefik
     SetEnvIf X-Forwarded-Proto "https" HTTPS=on
@@ -50,12 +50,12 @@ Create `/etc/apache2/sites-available/sp.lab.ethernet.edu.et.conf`:
 Enable and restart:
 
 ```bash
-sudo mkdir -p /var/www/html/sp.lab.ethernet.edu.et/secure
-cat <<'HTML' | sudo tee /var/www/html/sp.lab.ethernet.edu.et/index.html
+sudo mkdir -p /var/www/html/sp-xy.lab.ethernet.edu.et/secure
+cat <<'HTML' | sudo tee /var/www/html/sp-xy.lab.ethernet.edu.et/index.html
 <h1>SP Host</h1>
 <p><a href="/secure/">Protected resource</a></p>
 HTML
-cat <<'PHP' | sudo tee /var/www/html/sp.lab.ethernet.edu.et/secure/index.php
+cat <<'PHP' | sudo tee /var/www/html/sp-xy.lab.ethernet.edu.et/secure/index.php
 <?php
 echo "<h1>Protected resource</h1>";
 echo "<p>Authenticated via Shibboleth.</p>";
@@ -68,7 +68,7 @@ foreach ($_SERVER as $k => $v) {
 echo "</pre>";
 PHP
 sudo a2enmod shib headers
-sudo a2ensite sp.lab.ethernet.edu.et.conf
+sudo a2ensite sp-xy.lab.ethernet.edu.et.conf
 sudo apache2ctl configtest
 sudo systemctl restart apache2
 ```
@@ -82,7 +82,7 @@ Edit `/etc/shibboleth/shibboleth2.xml`.
 Set the entityID to your SP URL (use HTTPS public URL, not localhost):
 
 ```xml
-<ApplicationDefaults entityID="https://sp.lab.ethernet.edu.et/shibboleth"
+<ApplicationDefaults entityID="https://sp-xy.lab.ethernet.edu.et/shibboleth"
     REMOTE_USER="eppn subject-id pairwise-id persistent-id"
     cipherSuites="DEFAULT:!EXP:!LOW:!aNULL:!eNULL:!DES:!IDEA:!SEED:!RC4:!3DES:!kRSA:!SSLv2:!SSLv3:!TLSv1:!TLSv1.1">
 ```
@@ -97,7 +97,7 @@ Make sure handler URLs are consistent with HTTPS:
           redirectLimit="exact">
 
     <SSO discoveryProtocol="SAMLDS"
-         discoveryURL="https://sp.lab.ethernet.edu.et/shibboleth-ds/index.html">
+         discoveryURL="https://sp-xy.lab.ethernet.edu.et/shibboleth-ds/index.html">
       SAML2
     </SSO>
 
@@ -117,7 +117,7 @@ For a local lab, point directly to the IdP metadata URL (simplest):
 
 ```xml
 <MetadataProvider type="XML"
-    url="https://idp.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php"
+    url="https://idp-xy.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php"
     backingFilePath="idp-metadata.xml"
     reloadInterval="7200">
 </MetadataProvider>
@@ -150,16 +150,16 @@ Edit `/etc/shibboleth-ds/idpselect_config.js` as needed (whitelist/return allowl
 Generate/view SP metadata:
 
 ```bash
-curl -k https://sp.lab.ethernet.edu.et/Shibboleth.sso/Metadata
+curl -k https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/Metadata
 ```
 
 Download/save it and register it in SimpleSAMLphp IdP (`metadata/saml20-sp-remote.php`), e.g.:
 
 ```php
 <?php
-$metadata['https://sp.lab.ethernet.edu.et/shibboleth'] = [
-  'AssertionConsumerService' => 'https://sp.lab.ethernet.edu.et/Shibboleth.sso/SAML2/POST',
-  'SingleLogoutService' => 'https://sp.lab.ethernet.edu.et/Shibboleth.sso/SLO/Redirect',
+$metadata['https://sp-xy.lab.ethernet.edu.et/shibboleth'] = [
+  'AssertionConsumerService' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SAML2/POST',
+  'SingleLogoutService' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SLO/Redirect',
 ];
 ```
 
@@ -174,7 +174,7 @@ sudo systemctl restart shibd apache2
 
 Test flow:
 
-1. Open `https://sp.lab.ethernet.edu.et/secure/`
+1. Open `https://sp-xy.lab.ethernet.edu.et/secure/`
 2. You should be sent to EDS or directly to the IdP
 3. Log in with `testuser@ethernet.edu.et` (LDAP user)
 4. You should return to `/secure/` and see attributes

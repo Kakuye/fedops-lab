@@ -1,7 +1,7 @@
 http:
   routers:
     idp:
-      rule: Host(`idp.lab.ethernet.edu.et`)
+      rule: Host(`idp-xy.lab.ethernet.edu.et`)
       entryPoints:
         - websecure
       service: idp-svc
@@ -9,7 +9,7 @@ http:
         certResolver: le
 
     sp:
-      rule: Host(`sp.lab.ethernet.edu.et`)
+      rule: Host(`sp-xy.lab.ethernet.edu.et`)
       entryPoints:
         - websecure
       service: sp-svc

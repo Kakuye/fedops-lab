@@ -1,13 +1,13 @@
 # SimpleSAMLphp IdP (behind Traefik) - Ubuntu 24.04
 
-Installs SimpleSAMLphp as a SAML Identity Provider on the same server. Apache listens locally on `127.0.0.1:8081`; Traefik terminates TLS and routes `https://idp.lab.ethernet.edu.et`.
+Installs SimpleSAMLphp as a SAML Identity Provider on the same server. Apache listens locally on `127.0.0.1:8081`; Traefik terminates TLS and routes `https://idp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
 
 ## 1. Prerequisites
 
 - Traefik running (see [../traefik/README.md](../traefik/README.md))
 - OpenLDAP running (see [../ldap/openldap.md](../ldap/openldap.md))
-- DNS: `idp.lab.ethernet.edu.et` -> server IP
-- Replace placeholders: `idp.lab.ethernet.edu.et`, `ethernet.edu.et`, `dc=ethernet,dc=edu,dc=et`
+- DNS: `idp-xy.lab.ethernet.edu.et` -> server IP
+- Replace placeholders: `idp-xy.lab.ethernet.edu.et`, `ethernet.edu.et`, `dc=ethernet,dc=edu,dc=et`
 
 ## 2. Install packages
 
@@ -48,12 +48,12 @@ Listen 127.0.0.1:8082
 CONF'
 ```
 
-Create `/etc/apache2/sites-available/idp.lab.ethernet.edu.et.conf`:
+Create `/etc/apache2/sites-available/idp-xy.lab.ethernet.edu.et.conf`:
 
 ```apache
 <VirtualHost 127.0.0.1:8081>
-    ServerName idp.lab.ethernet.edu.et
-    DocumentRoot /var/www/html/idp.lab.ethernet.edu.et
+    ServerName idp-xy.lab.ethernet.edu.et
+    DocumentRoot /var/www/html/idp-xy.lab.ethernet.edu.et
 
     Alias /simplesaml /var/simplesamlphp/vendor/simplesamlphp/simplesamlphp/public
 
@@ -75,11 +75,11 @@ Create `/etc/apache2/sites-available/idp.lab.ethernet.edu.et.conf`:
 Enable required modules/site:
 
 ```bash
-sudo mkdir -p /var/www/html/idp.lab.ethernet.edu.et
-echo '<h1>IdP host</h1>' | sudo tee /var/www/html/idp.lab.ethernet.edu.et/index.html
+sudo mkdir -p /var/www/html/idp-xy.lab.ethernet.edu.et
+echo '<h1>IdP host</h1>' | sudo tee /var/www/html/idp-xy.lab.ethernet.edu.et/index.html
 sudo a2enmod alias headers rewrite
 sudo a2dissite 000-default.conf || true
-sudo a2ensite idp.lab.ethernet.edu.et.conf
+sudo a2ensite idp-xy.lab.ethernet.edu.et.conf
 sudo apache2ctl configtest
 sudo systemctl restart apache2
 ```
@@ -89,7 +89,7 @@ sudo systemctl restart apache2
 Edit `/var/simplesamlphp/config/config.php` (key settings):
 
 ```php
-'baseurlpath' => 'https://idp.lab.ethernet.edu.et/simplesaml/',
+'baseurlpath' => 'https://idp-xy.lab.ethernet.edu.et/simplesaml/',
 'certdir' => '/var/simplesamlphp/cert/',
 'loggingdir' => '/var/simplesamlphp/log/',
 'datadir' => '/var/simplesamlphp/data/',
@@ -103,7 +103,7 @@ Edit `/var/simplesamlphp/config/config.php` (key settings):
 'showerrors' => false,
 'errorreporting' => false,
 'enable.saml20-idp' => true,
-'trusted.url.domains' => ['idp.lab.ethernet.edu.et', 'sp.lab.ethernet.edu.et'],
+'trusted.url.domains' => ['idp-xy.lab.ethernet.edu.et', 'sp-xy.lab.ethernet.edu.et'],
 ```
 
 Create temp dir:
@@ -150,7 +150,7 @@ Generate IdP signing cert:
 ```bash
 cd /var/simplesamlphp/cert
 sudo openssl req -newkey rsa:3072 -new -x509 -days 1095 -nodes \
-  -out idp.crt -keyout idp.key -subj "/CN=idp.lab.ethernet.edu.et"
+  -out idp.crt -keyout idp.key -subj "/CN=idp-xy.lab.ethernet.edu.et"
 sudo chown www-data:www-data idp.crt idp.key
 sudo chmod 640 idp.key
 ```
@@ -159,7 +159,7 @@ Edit `/var/simplesamlphp/metadata/saml20-idp-hosted.php`:
 
 ```php
 <?php
-$metadata['https://idp.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php'] = [
+$metadata['https://idp-xy.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php'] = [
     'host' => '__DEFAULT__',
     'privatekey' => 'idp.key',
     'certificate' => 'idp.crt',
@@ -174,13 +174,13 @@ $metadata['https://idp.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php'] =
 ## 8. Verify
 
 - Local Apache: `curl -I http://127.0.0.1:8081/simplesaml/`
-- Via Traefik: `https://idp.lab.ethernet.edu.et/simplesaml/`
-- Admin UI: `https://idp.lab.ethernet.edu.et/simplesaml/admin` (use `auth.adminpassword`)
+- Via Traefik: `https://idp-xy.lab.ethernet.edu.et/simplesaml/`
+- Admin UI: `https://idp-xy.lab.ethernet.edu.et/simplesaml/admin` (use `auth.adminpassword`)
 - Test LDAP authsource from the SSP admin "Test authentication sources" page.
 
 ## 9. Next
 
 Register this IdP with your SP (or local test SP) by exchanging metadata:
-- IdP metadata: `https://idp.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php`
+- IdP metadata: `https://idp-xy.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php`
 
 Continue with [shibboleth-sp-eds.md](./shibboleth-sp-eds.md).

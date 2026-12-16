@@ -28,9 +28,11 @@ chmod 600 letsencrypt/acme.json
 
 Point these records to the server IP:
 
-- `idp.lab.ethernet.edu.et`
-- `sp.lab.ethernet.edu.et`
+- `idp-xy.lab.ethernet.edu.et`
+- `sp-xy.lab.ethernet.edu.et`
 - `traefik.lab.ethernet.edu.et` (optional dashboard)
+
+Replace `xy` with your university short domain code.
 
 ## 3. Start Traefik
 
@@ -42,8 +44,8 @@ docker compose logs -f traefik
 
 ## 4. How routing works
 
-- `idp.lab.ethernet.edu.et` -> `http://127.0.0.1:8081` (Apache SimpleSAMLphp vhost)
-- `sp.lab.ethernet.edu.et` -> `http://127.0.0.1:8082` (Apache Shibboleth SP vhost)
+- `idp-xy.lab.ethernet.edu.et` -> `http://127.0.0.1:8081` (Apache SimpleSAMLphp vhost)
+- `sp-xy.lab.ethernet.edu.et` -> `http://127.0.0.1:8082` (Apache Shibboleth SP vhost)
 
 Apache must listen only on localhost for these ports (see federation docs). Traefik owns ports 80/443.
 
