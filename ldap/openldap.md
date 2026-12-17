@@ -129,14 +129,16 @@ objectClass: inetOrgPerson
 cn: idpuser
 sn: idpuser
 givenName: idpuser
-userPassword: <IDPUSER-PASSWORD>
 ```
 
-Load it:
+Load the account and set its password interactively, so the clear-text password is not stored in the LDIF:
 
 ```bash
 sudo ldapadd -x -D 'cn=admin,dc=ethernet,dc=edu,dc=et' -W -H ldapi:/// -f /etc/ldap/scratch/add_idpuser.ldif
+sudo ldappasswd -x -D 'cn=admin,dc=ethernet,dc=edu,dc=et' -W -S "cn=idpuser,ou=system,dc=ethernet,dc=edu,dc=et"
 ```
+
+If you need to set the password in an LDIF, generate a salted hash interactively with `sudo slappasswd` and use its `{SSHA}...` output as `userPassword`; never put the plain-text password in the LDIF.
 
 ## 9. Add eduPerson schema (for federation attributes)
 
@@ -179,6 +181,7 @@ sudo ldappasswd -x -D 'cn=admin,dc=ethernet,dc=edu,dc=et' -W -S "uid=testuser,ou
 ```bash
 ldapsearch -x -H ldapi:/// -b 'ou=people,dc=ethernet,dc=edu,dc=et' '(uid=testuser)' dn mail eduPersonPrincipalName
 ldapwhoami -x -H ldapi:/// -D "uid=testuser,ou=people,dc=ethernet,dc=edu,dc=et" -W
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config '(olcTLSCertificateFile=*)' olcTLSCertificateFile
 ```
 
 ## 12. Notes for the single-server lab

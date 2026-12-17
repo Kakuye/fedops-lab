@@ -2,6 +2,8 @@
 
 Installs a Shibboleth Service Provider and the Embedded Discovery Service (EDS) on the same server. Apache listens locally on `127.0.0.1:8082`; Traefik terminates TLS and routes `https://sp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
 
+> `127.0.0.1:8082` is for Traefik running on the same host. If Traefik runs on another machine, configure Apache to listen on `0.0.0.0:8082` (including the `<VirtualHost>` address) and firewall the port so only the Traefik host can connect.
+
 ## 1. Prerequisites
 - SimpleSAMLphp IdP running (see [./simplesamlphp-idp.md](./simplesamlphp-idp.md)) or another IdP
 - DNS: `sp-xy.lab.ethernet.edu.et` -> server IP
@@ -22,17 +24,26 @@ sudo apt install -y apache2 libapache2-mod-shib ntp openssl curl
 echo "Listen 127.0.0.1:8082" | sudo tee -a /etc/apache2/ports.conf
 ```
 
-Create `/etc/apache2/sites-available/sp-xy.lab.ethernet.edu.et.conf`:
+For Traefik on another machine, use `Listen 0.0.0.0:8082` instead and restrict port 8082 to the Traefik host with a firewall.
+
+Create `/etc/apache2/sites-available/sp-xy.lab.ethernet.edu.et.conf`. The example assumes Traefik and Apache are on the same host; use `0.0.0.0:8082` instead if Traefik is remote, and restrict access to that host with a firewall:
 
 ```apache
 <VirtualHost 127.0.0.1:8082>
-    ServerName sp-xy.lab.ethernet.edu.et
+    ServerName https://sp-xy.lab.ethernet.edu.et:443
+    UseCanonicalName On
     ServerAdmin admin@ethernet.edu.et
     DocumentRoot /var/www/html/sp-xy.lab.ethernet.edu.et
 
     # Preserve original scheme from Traefik
     SetEnvIf X-Forwarded-Proto "https" HTTPS=on
     RequestHeader set X-Forwarded-Proto "https" early
+
+    <Location /Shibboleth.sso>
+        AuthType None
+        Require all granted
+        SetHandler shib
+    </Location>
 
     <Location /secure>
         AuthType shibboleth
@@ -85,13 +96,13 @@ Set the entityID to your SP URL (use HTTPS public URL, not localhost):
     cipherSuites="DEFAULT:!EXP:!LOW:!aNULL:!eNULL:!DES:!IDEA:!SEED:!RC4:!3DES:!kRSA:!SSLv2:!SSLv3:!TLSv1:!TLSv1.1">
 ```
 
-### 4.2 Sessions (behind Traefik)
+### 4.2 Sessions (behind Traefik with TLS offload)
 
-Make sure handler URLs are consistent with HTTPS:
+The browser-facing URLs and metadata remain HTTPS, but Traefik connects to Apache over plain HTTP. Set `handlerSSL="false"` for this HTTP backend hop:
 
 ```xml
 <Sessions lifetime="28800" timeout="3600" relayState="ss:mem"
-          checkAddress="false" handlerSSL="true" cookieProps="https"
+          checkAddress="false" handlerSSL="false" cookieProps="https"
           redirectLimit="exact">
 
     <SSO discoveryProtocol="SAMLDS"
@@ -107,7 +118,7 @@ Make sure handler URLs are consistent with HTTPS:
 </Sessions>
 ```
 
-> `handlerSSL="true"` and `cookieProps="https"` are important because TLS is terminated at Traefik.
+`ServerName` and the metadata keep public URLs on HTTPS; `handlerSSL="false"` reflects that the Traefik-to-Apache connection is HTTP. Keep `cookieProps="https"` so browser cookies remain secure. The `shibd -t` warning that `handlerSSL` should be enabled is expected in this TLS-offloaded setup.
 
 ### 4.3 Load IdP metadata
 
@@ -116,12 +127,20 @@ For a local lab, point directly to the IdP metadata URL (simplest):
 ```xml
 <MetadataProvider type="XML"
     url="https://idp-xy.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php"
-    backingFilePath="idp-metadata.xml"
+    backingFilePath="/var/cache/shibboleth/idp-metadata.xml"
     reloadInterval="7200">
 </MetadataProvider>
 ```
 
 For a federation, use the federation metadata provider instead (and validate signature).
+
+If DNS or Traefik is not ready yet, fetch metadata from the local IdP vhost before starting `shibd`:
+
+```bash
+sudo curl -H 'Host: idp-xy.lab.ethernet.edu.et' \
+  http://127.0.0.1:8081/simplesaml/saml2/idp/metadata.php \
+  -o /var/cache/shibboleth/idp-metadata.xml
+```
 
 ## 5. Attribute map
 
@@ -141,7 +160,11 @@ sudo a2enconf shibboleth-ds.conf
 sudo systemctl reload apache2
 ```
 
-Edit `/etc/shibboleth-ds/idpselect_config.js` as needed (whitelist/return allowlist). At minimum, ensure it allows your SP host.
+Edit `/etc/shibboleth-ds/idpselect_config.js` to allow the SP's Shibboleth login handler:
+
+```javascript
+this.redirectAllow = [ "^https://sp-xy\\.lab\\.ethernet\\.edu\\.et/Shibboleth\\.sso/Login.*$" ];
+```
 
 ## 7. SP metadata & IdP registration
 
@@ -151,13 +174,29 @@ Generate/view SP metadata:
 curl -k https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/Metadata
 ```
 
+Check the handlers directly on the Apache backend (same-host Traefik example):
+
+```bash
+curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://127.0.0.1:8082/Shibboleth.sso/Metadata
+curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://127.0.0.1:8082/Shibboleth.sso/DiscoFeed
+```
+
 Download/save it and register it in SimpleSAMLphp IdP (`metadata/saml20-sp-remote.php`), e.g.:
 
 ```php
 <?php
 $metadata['https://sp-xy.lab.ethernet.edu.et/shibboleth'] = [
-  'AssertionConsumerService' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SAML2/POST',
-  'SingleLogoutService' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SLO/Redirect',
+  'AssertionConsumerService' => [[
+    'index' => 1,
+    'isDefault' => true,
+    'Location' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SAML2/POST',
+    'Binding' => 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST',
+  ]],
+  'SingleLogoutService' => [[
+    'Location' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SLO/Redirect',
+    'Binding' => 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect',
+  ]],
+  'NameIDFormat' => 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient',
 ];
 ```
 
@@ -187,6 +226,6 @@ sudo tail -f /var/log/apache2/sp-error.log
 ## 9. Single-server / Traefik notes
 
 - Traefik owns ports 80/443; Apache SP vhost must stay on `127.0.0.1:8082`.
-- `handlerSSL="true"` prevents Shibboleth from generating http:// self-URLs behind TLS termination.
+- With TLS offload, the public `ServerName` and metadata use HTTPS while the HTTP backend requires `handlerSSL="false"`.
 - If you see redirect/cookie issues, verify `X-Forwarded-Proto` is passed and `cookieProps="https"`.
 - For multi-SP deployments on the same host, use separate vhosts/ports and Traefik routers.

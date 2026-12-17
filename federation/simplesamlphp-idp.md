@@ -2,6 +2,8 @@
 
 Installs SimpleSAMLphp as a SAML Identity Provider on the same server. Apache listens locally on `127.0.0.1:8081`; Traefik terminates TLS and routes `https://idp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
 
+> `127.0.0.1:8081` and `127.0.0.1:8082` are for Traefik running on the same host. If Traefik runs on another machine, configure Apache to listen on `0.0.0.0:8081` and `0.0.0.0:8082` (including the `<VirtualHost>` addresses) and firewall both ports so only the Traefik host can connect.
+
 ## 1. Prerequisites
 - OpenLDAP running (see [../ldap/openldap.md](../ldap/openldap.md))
 - DNS: `idp-xy.lab.ethernet.edu.et` -> server IP
@@ -29,6 +31,7 @@ sudo php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=compose
 sudo mkdir -p /var/simplesamlphp/{cert,config,metadata,data,log}
 cd /var/simplesamlphp
 sudo composer require simplesamlphp/simplesamlphp --update-no-dev
+sudo composer require simplesamlphp/simplesamlphp-module-ldap --update-no-dev
 sudo cp vendor/simplesamlphp/simplesamlphp/config/config.php.dist config/config.php
 sudo cp vendor/simplesamlphp/simplesamlphp/metadata/saml20-idp-hosted.php.dist metadata/saml20-idp-hosted.php
 sudo chown -R www-data:www-data /var/simplesamlphp
@@ -45,6 +48,8 @@ Listen 127.0.0.1:8081
 Listen 127.0.0.1:8082
 CONF'
 ```
+
+For Traefik on another machine, change these to `Listen 0.0.0.0:8081` and `Listen 0.0.0.0:8082`, and change the IdP and SP `<VirtualHost>` addresses accordingly. Firewall both ports to allow only the Traefik host.
 
 Create `/etc/apache2/sites-available/idp-xy.lab.ethernet.edu.et.conf`:
 
@@ -64,6 +69,7 @@ Create `/etc/apache2/sites-available/idp-xy.lab.ethernet.edu.et.conf`:
     # Tell PHP/SSP the original scheme/host from Traefik
     SetEnvIf X-Forwarded-Proto "https" HTTPS=on
     RequestHeader set X-Forwarded-Proto "https" early
+    SetEnv SIMPLESAMLPHP_CONFIG_DIR /var/simplesamlphp/config
 
     ErrorLog ${APACHE_LOG_DIR}/idp-error.log
     CustomLog ${APACHE_LOG_DIR}/idp-access.log combined
@@ -92,6 +98,7 @@ Edit `/var/simplesamlphp/config/config.php` (key settings):
 'loggingdir' => '/var/simplesamlphp/log/',
 'datadir' => '/var/simplesamlphp/data/',
 'tempdir' => '/var/simplesamlphp/tmp/',
+'cachedir' => '/var/simplesamlphp/cache/',
 'technicalcontact_name' => 'FedOps Lab Admin',
 'technicalcontact_email' => 'admin@ethernet.edu.et',
 'timezone' => 'UTC',
@@ -101,20 +108,25 @@ Edit `/var/simplesamlphp/config/config.php` (key settings):
 'showerrors' => false,
 'errorreporting' => false,
 'enable.saml20-idp' => true,
+'module.enable' => [
+    'core' => true,
+    'admin' => true,
+    'saml' => true,
+    'ldap' => true,
+],
 'trusted.url.domains' => ['idp-xy.lab.ethernet.edu.et', 'sp-xy.lab.ethernet.edu.et'],
 ```
 
-Create temp dir:
+Create the writable cache directory and set ownership:
 
 ```bash
-sudo mkdir -p /var/simplesamlphp/tmp && sudo chown -R www-data:www-data /var/simplesamlphp/tmp
+sudo mkdir -p /var/simplesamlphp/cache /var/simplesamlphp/tmp
+sudo chown -R www-data:www-data /var/simplesamlphp
 ```
 
 ## 6. Configure LDAP authsource
 
-Enable the ldap module and configure `vendor/simplesamlphp/simplesamlphp/config/authsources.php` (copy into `/var/simplesamlphp/config/authsources.php` if you keep a custom config layout) or edit the effective authsources file.
-
-Example (place in the active `config/authsources.php` used by SSP):
+Configure `/var/simplesamlphp/config/authsources.php`:
 
 ```php
 <?php
@@ -124,21 +136,18 @@ $config = [
     'ldap-auth' => [
         'ldap:Ldap',
         'connection_string' => 'ldap://127.0.0.1',
+        'encryption' => 'none',
+        'version' => 3,
         'dnpattern' => 'uid=%username%,ou=people,dc=ethernet,dc=edu,dc=et',
         'search.enable' => true,
-        'search.base' => 'ou=people,dc=ethernet,dc=edu,dc=et',
+        'search.base' => ['ou=people,dc=ethernet,dc=edu,dc=et'],
+        'search.scope' => 'sub',
+        'search.attributes' => ['uid', 'mail'],
         'search.username' => 'cn=idpuser,ou=system,dc=ethernet,dc=edu,dc=et',
         'search.password' => '<IDPUSER-PASSWORD>',
         'attributes' => ['uid','cn','mail','givenName','sn','displayName','eduPersonPrincipalName','eduPersonScopedAffiliation','eduPersonAffiliation'],
     ],
 ];
-```
-
-Enable module (if needed):
-
-```bash
-cd /var/simplesamlphp
-sudo touch vendor/simplesamlphp/simplesamlphp/modules/ldap/default-enable
 ```
 
 ## 7. Configure IdP metadata
@@ -162,6 +171,7 @@ $metadata['https://idp-xy.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php'
     'privatekey' => 'idp.key',
     'certificate' => 'idp.crt',
     'auth' => 'ldap-auth',
+    'scope' => ['ethernet.edu.et'],
     'attributes.NameFormat' => 'urn:oasis:names:tc:SAML:2.0:attrname-format:uri',
     'authproc' => [
         100 => ['class' => 'core:AttributeMap', 'name2oid'],

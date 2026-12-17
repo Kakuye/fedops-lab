@@ -2,6 +2,8 @@
 
 This repository is a lab adaptation of [UbuntuNet-Alliance/fedops](https://github.com/UbuntuNet-Alliance/fedops) for running the full eduroam + federated identity tutorial stack on **one Ubuntu 24.04 server** with **Traefik** as the reverse proxy.
 
+**Tested with:** Ubuntu 24.04, SimpleSAMLphp 2.5.x (Composer), Shibboleth SP 3.5.x.
+
 It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, Shibboleth SP + EDS) but changes the deployment model so all web services share a single host behind Traefik.
 
 ## What Changed vs Upstream
@@ -58,3 +60,11 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 - This is a **lab** guide. Secrets/certs/passwords shown as placeholders must be changed.
 - The original UbuntuNet-Alliance/fedops workshop material targets a multi-VM workshop; this repo focuses on a compact single-server deployment.
 - For production eduroam/SAML federation, use proper certificates, hardened secrets, firewalling, and your NREN/federation operating procedures.
+
+## Troubleshooting
+
+- **SSP ignores the custom config:** ensure the IdP Apache vhost sets `SIMPLESAMLPHP_CONFIG_DIR` to `/var/simplesamlphp/config`.
+- **SSP cache errors:** ensure `/var/simplesamlphp/cache` exists and is writable by `www-data`.
+- **LDAP authsource/module errors:** install `simplesamlphp/simplesamlphp-module-ldap` with Composer and set `'ldap' => true` in `module.enable`.
+- **SSP 2.x rejects SP metadata:** define `AssertionConsumerService` and `SingleLogoutService` as arrays of endpoint records, not scalar URL strings.
+- **Shibboleth drops scoped attributes:** publish the IdP's scope (for example, `ethernet.edu.et`) in its hosted metadata.
