@@ -3,8 +3,6 @@
 Installs a Shibboleth Service Provider and the Embedded Discovery Service (EDS) on the same server. Apache listens locally on `127.0.0.1:8082`; Traefik terminates TLS and routes `https://sp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
 
 ## 1. Prerequisites
-
-- Traefik running (see [../traefik/README.md](../traefik/README.md))
 - SimpleSAMLphp IdP running (see [./simplesamlphp-idp.md](./simplesamlphp-idp.md)) or another IdP
 - DNS: `sp-xy.lab.ethernet.edu.et` -> server IP
 - Replace placeholders: `sp-xy.lab.ethernet.edu.et`, `idp-xy.lab.ethernet.edu.et`, `ethernet.edu.et`
