@@ -3,8 +3,6 @@
 Installs SimpleSAMLphp as a SAML Identity Provider on the same server. Apache listens locally on `127.0.0.1:8081`; Traefik terminates TLS and routes `https://idp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
 
 ## 1. Prerequisites
-
-- Traefik running (see [../traefik/README.md](../traefik/README.md))
 - OpenLDAP running (see [../ldap/openldap.md](../ldap/openldap.md))
 - DNS: `idp-xy.lab.ethernet.edu.et` -> server IP
 - Replace placeholders: `idp-xy.lab.ethernet.edu.et`, `ethernet.edu.et`, `dc=ethernet,dc=edu,dc=et`
