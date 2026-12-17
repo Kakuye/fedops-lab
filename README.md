@@ -48,11 +48,10 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 
 ## Setup Order
 
-1. [Traefik reverse proxy](traefik/README.md)
-2. [OpenLDAP directory](ldap/openldap.md)
-3. [FreeRADIUS for eduroam](eduroam/freeradius-eduroam.md)
-4. [SimpleSAMLphp IdP](federation/simplesamlphp-idp.md)
-5. [Shibboleth SP + Embedded Discovery Service](federation/shibboleth-sp-eds.md)
+1. [OpenLDAP directory](ldap/openldap.md)
+2. [FreeRADIUS for eduroam](eduroam/freeradius-eduroam.md)
+3. [SimpleSAMLphp IdP](federation/simplesamlphp-idp.md)
+4. [Shibboleth SP + Embedded Discovery Service](federation/shibboleth-sp-eds.md)
 
 ## Notes
 
