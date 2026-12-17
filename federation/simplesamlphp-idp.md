@@ -1,12 +1,12 @@
 # SimpleSAMLphp IdP (behind Traefik) - Ubuntu 24.04
 
-Installs SimpleSAMLphp as a SAML Identity Provider on the same server. Apache listens locally on `127.0.0.1:8081`; Traefik terminates TLS and routes `https://idp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
-
-> `127.0.0.1:8081` and `127.0.0.1:8082` are for Traefik running on the same host. If Traefik runs on another machine, configure Apache to listen on `0.0.0.0:8081` and `0.0.0.0:8082` (including the `<VirtualHost>` addresses) and firewall both ports so only the Traefik host can connect.
+Installs SimpleSAMLphp as a SAML Identity Provider on the backend server. Apache listens on the backend's private IP (example `10.0.0.20:8081`); Traefik runs on a separate server, terminates TLS, and routes `https://idp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code and the example private IPs with your own.
 
 ## 1. Prerequisites
+
 - OpenLDAP running (see [../ldap/openldap.md](../ldap/openldap.md))
-- DNS: `idp-xy.lab.ethernet.edu.et` -> server IP
+- DNS: `idp-xy.lab.ethernet.edu.et` -> Traefik server's public IP
+- Private network connectivity from Traefik to the backend; allow backend TCP port 8081 only from the Traefik server's private IP.
 - Replace placeholders: `idp-xy.lab.ethernet.edu.et`, `ethernet.edu.et`, `dc=ethernet,dc=edu,dc=et`
 
 ## 2. Install packages
@@ -37,24 +37,22 @@ sudo cp vendor/simplesamlphp/simplesamlphp/metadata/saml20-idp-hosted.php.dist m
 sudo chown -R www-data:www-data /var/simplesamlphp
 ```
 
-## 4. Apache vhost (local-only behind Traefik)
+## 4. Apache vhost (private network behind remote Traefik)
 
-Make Apache listen only on localhost port 8081 (so Traefik can own 80/443):
+Replace `10.0.0.20` with the backend server's private IP. Bind Apache to that interface so the separate Traefik server can reach it:
 
 ```bash
 sudo bash -c 'cat > /etc/apache2/ports.conf <<CONF
-# Managed for FedOps single-server lab (Traefik fronts public traffic)
-Listen 127.0.0.1:8081
-Listen 127.0.0.1:8082
+# Private backend interface; allow only the Traefik server through the firewall
+Listen 10.0.0.20:8081
+Listen 10.0.0.20:8082
 CONF'
 ```
-
-For Traefik on another machine, change these to `Listen 0.0.0.0:8081` and `Listen 0.0.0.0:8082`, and change the IdP and SP `<VirtualHost>` addresses accordingly. Firewall both ports to allow only the Traefik host.
 
 Create `/etc/apache2/sites-available/idp-xy.lab.ethernet.edu.et.conf`:
 
 ```apache
-<VirtualHost 127.0.0.1:8081>
+<VirtualHost 10.0.0.20:8081>
     ServerName idp-xy.lab.ethernet.edu.et
     DocumentRoot /var/www/html/idp-xy.lab.ethernet.edu.et
 
@@ -77,6 +75,14 @@ Create `/etc/apache2/sites-available/idp-xy.lab.ethernet.edu.et.conf`:
 ```
 
 Enable required modules/site:
+
+If using UFW, allow the IdP port only from the Traefik server (example `10.0.0.10`). Ensure no broader firewall rule exposes port 8081:
+
+```bash
+sudo ufw allow from 10.0.0.10 to 10.0.0.20 port 8081 proto tcp
+```
+
+Then enable the Apache modules and site:
 
 ```bash
 sudo mkdir -p /var/www/html/idp-xy.lab.ethernet.edu.et
@@ -181,7 +187,8 @@ $metadata['https://idp-xy.lab.ethernet.edu.et/simplesaml/saml2/idp/metadata.php'
 
 ## 8. Verify
 
-- Local Apache: `curl -I http://127.0.0.1:8081/simplesaml/`
+- Backend Apache: `curl -I http://10.0.0.20:8081/simplesaml/`
+- From the Traefik server, verify the backend is reachable at `http://10.0.0.20:8081/simplesaml/`.
 - Via Traefik: `https://idp-xy.lab.ethernet.edu.et/simplesaml/`
 - Admin UI: `https://idp-xy.lab.ethernet.edu.et/simplesaml/admin` (use `auth.adminpassword`)
 - Test LDAP authsource from the SSP admin "Test authentication sources" page.

@@ -1,16 +1,16 @@
-# FedOps Lab (Single-Server, Traefik)
+# FedOps Lab (Separate Traefik Proxy)
 
-This repository is a lab adaptation of [UbuntuNet-Alliance/fedops](https://github.com/UbuntuNet-Alliance/fedops) for running the full eduroam + federated identity tutorial stack on **one Ubuntu 24.04 server** with **Traefik** as the reverse proxy.
+This repository is a lab adaptation of [UbuntuNet-Alliance/fedops](https://github.com/UbuntuNet-Alliance/fedops) for running the eduroam + federated identity services on an Ubuntu 24.04 backend server, with **Traefik on a separate server** as the reverse proxy.
 
 **Tested with:** Ubuntu 24.04, SimpleSAMLphp 2.5.x (Composer), Shibboleth SP 3.5.x.
 
-It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, Shibboleth SP + EDS) but changes the deployment model so all web services share a single host behind Traefik.
+The backend runs OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, Shibboleth SP, and EDS. Apache serves the IdP and SP on private-network ports; the separate Traefik server terminates public TLS and forwards requests to them.
 
 ## What Changed vs Upstream
 
-- Single-server lab layout (one VM) instead of separate IdP/SP/RADIUS hosts.
-- Traefik terminates TLS and routes web traffic by hostname.
-- Apache runs behind Traefik on localhost-only ports (one instance, multiple vhosts).
+- Backend lab services run on one VM; Traefik runs on a separate VM.
+- Traefik terminates TLS and routes web traffic by hostname to the backend's private IP.
+- Apache listens on the backend's private interface on ports 8081 and 8082; firewall access to these ports is restricted to the Traefik server.
 - Example domain scheme uses `lab.ethernet.edu.et` subdomains (replace `xy` with your university short domain code and `ethernet.edu.et` with your real domain).
 - RADIUS/LDAP remain native services (not proxied by Traefik).
 
@@ -18,22 +18,23 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 
 | Component | Role | Listen | Public URL / Access |
 |---|---|---:|---|
-| Traefik | Reverse proxy + TLS (ACME) | 80/tcp, 443/tcp | `https://*.lab.ethernet.edu.et` |
-| OpenLDAP | User directory | 389/tcp, 636/tcp | internal (`ldap.lab.ethernet.edu.et` / localhost) |
-| FreeRADIUS | eduroam RADIUS (IdP/SP role in lab) | 1812-1813/udp | RADIUS clients / FLRs |
-| Apache + SimpleSAMLphp | SAML Identity Provider | 127.0.0.1:8081 | `https://idp-xy.lab.ethernet.edu.et` |
-| Apache + Shibboleth SP + EDS | SAML Service Provider + Discovery | 127.0.0.1:8082 | `https://sp-xy.lab.ethernet.edu.et` |
+| Traefik (separate server) | Reverse proxy + TLS (ACME) | 80/tcp, 443/tcp | `https://*.lab.ethernet.edu.et` |
+| OpenLDAP (backend) | User directory | 389/tcp, 636/tcp | internal (`ldap.lab.ethernet.edu.et` / localhost) |
+| FreeRADIUS (backend) | eduroam RADIUS (IdP/SP role in lab) | 1812-1813/udp | RADIUS clients / FLRs |
+| Apache + SimpleSAMLphp (backend) | SAML Identity Provider | `<BACKEND_PRIVATE_IP>:8081` | `https://idp-xy.lab.ethernet.edu.et` |
+| Apache + Shibboleth SP + EDS (backend) | SAML Service Provider + Discovery | `<BACKEND_PRIVATE_IP>:8082` | `https://sp-xy.lab.ethernet.edu.et` |
 
 > RADIUS (UDP) and LDAP are not HTTP and are not routed through Traefik.
 
 ## Prerequisites
 
 - Ubuntu 24.04 LTS server (public IP recommended for Let's Encrypt).
+- A separate Traefik server configured with a private network route to the backend server.
+- Stable private IP addresses for both servers. In the examples, `10.0.0.10` is Traefik and `10.0.0.20` is the backend; replace these with your actual addresses.
 - DNS mapped to the Traefik server public IP:
   - `lab.ethernet.edu.et` -> Traefik public IP
   - `*.lab.ethernet.edu.et` -> Traefik public IP (covers `idp-xy.lab.ethernet.edu.et`, `sp-xy.lab.ethernet.edu.et`, etc.)
-- Ports open: `80/tcp`, `443/tcp`, `1812/udp`, `1813/udp` (and `389/tcp` only if you need remote LDAP access).
-- Docker + Docker Compose plugin (for Traefik).
+- On Traefik: public `80/tcp` and `443/tcp`; on the backend, allow `8081/tcp` and `8082/tcp` only from the Traefik server's private IP. Also allow `1812/udp` and `1813/udp` for RADIUS clients, and `389/tcp` only if remote LDAP access is required.
 - Root/sudo access.
 
 ## Lab Variables (replace everywhere)
@@ -45,7 +46,9 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 | `SP_FQDN` | `sp-xy.lab.ethernet.edu.et` | SP hostname (`xy` = university short domain code) |
 | `ORG_DOMAIN` | `ethernet.edu.et` | Institutional/realm domain |
 | `LDAP_DN` | `dc=ethernet,dc=edu,dc=et` | Derived from `ORG_DOMAIN` |
-| `SERVER_IP` | `203.0.113.10` | Server public IP |
+| `TRAEFIK_PUBLIC_IP` | `203.0.113.10` | Public IP used by DNS and Let's Encrypt |
+| `TRAEFIK_PRIVATE_IP` | `10.0.0.10` | Private IP of the separate Traefik server |
+| `BACKEND_PRIVATE_IP` | `10.0.0.20` | Private IP of the backend; Apache binds here and Traefik forwards here |
 | `ACME_EMAIL` | `admin@ethernet.edu.et` | Let's Encrypt contact |
 
 ## Setup Order
@@ -58,7 +61,7 @@ It keeps the original component flow (OpenLDAP, FreeRADIUS, SimpleSAMLphp IdP, S
 ## Notes
 
 - This is a **lab** guide. Secrets/certs/passwords shown as placeholders must be changed.
-- The original UbuntuNet-Alliance/fedops workshop material targets a multi-VM workshop; this repo focuses on a compact single-server deployment.
+- The original UbuntuNet-Alliance/fedops workshop material targets a multi-VM workshop; this repo keeps the identity and eduroam services together while placing Traefik on its own server.
 - For production eduroam/SAML federation, use proper certificates, hardened secrets, firewalling, and your NREN/federation operating procedures.
 
 ## Troubleshooting

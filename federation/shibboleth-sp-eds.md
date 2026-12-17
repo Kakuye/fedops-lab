@@ -1,12 +1,12 @@
 # Shibboleth SP v3 + Embedded Discovery Service (behind Traefik) - Ubuntu 24.04
 
-Installs a Shibboleth Service Provider and the Embedded Discovery Service (EDS) on the same server. Apache listens locally on `127.0.0.1:8082`; Traefik terminates TLS and routes `https://sp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code.
-
-> `127.0.0.1:8082` is for Traefik running on the same host. If Traefik runs on another machine, configure Apache to listen on `0.0.0.0:8082` (including the `<VirtualHost>` address) and firewall the port so only the Traefik host can connect.
+Installs a Shibboleth Service Provider and the Embedded Discovery Service (EDS) on the backend server. Apache listens on the backend's private IP (example `10.0.0.20:8082`); Traefik runs on a separate server, terminates TLS, and routes `https://sp-xy.lab.ethernet.edu.et`. Replace `xy` with your university short domain code and the example private IPs with your own.
 
 ## 1. Prerequisites
+
 - SimpleSAMLphp IdP running (see [./simplesamlphp-idp.md](./simplesamlphp-idp.md)) or another IdP
-- DNS: `sp-xy.lab.ethernet.edu.et` -> server IP
+- DNS: `sp-xy.lab.ethernet.edu.et` -> Traefik server's public IP
+- Private network connectivity from Traefik to the backend; allow backend TCP port 8082 only from the Traefik server's private IP.
 - Replace placeholders: `sp-xy.lab.ethernet.edu.et`, `idp-xy.lab.ethernet.edu.et`, `ethernet.edu.et`
 
 ## 2. Install packages
@@ -16,20 +16,18 @@ sudo apt update
 sudo apt install -y apache2 libapache2-mod-shib ntp openssl curl
 ```
 
-## 3. Apache vhost (local-only behind Traefik)
+## 3. Apache vhost (private network behind remote Traefik)
 
-`/etc/apache2/ports.conf` should already include `Listen 127.0.0.1:8082` (from the IdP step). If not:
+`/etc/apache2/ports.conf` should already include `Listen 10.0.0.20:8082` (from the IdP step). If not, replace `10.0.0.20` with the backend server's private IP:
 
 ```bash
-echo "Listen 127.0.0.1:8082" | sudo tee -a /etc/apache2/ports.conf
+echo "Listen 10.0.0.20:8082" | sudo tee -a /etc/apache2/ports.conf
 ```
 
-For Traefik on another machine, use `Listen 0.0.0.0:8082` instead and restrict port 8082 to the Traefik host with a firewall.
-
-Create `/etc/apache2/sites-available/sp-xy.lab.ethernet.edu.et.conf`. The example assumes Traefik and Apache are on the same host; use `0.0.0.0:8082` instead if Traefik is remote, and restrict access to that host with a firewall:
+Create `/etc/apache2/sites-available/sp-xy.lab.ethernet.edu.et.conf`:
 
 ```apache
-<VirtualHost 127.0.0.1:8082>
+<VirtualHost 10.0.0.20:8082>
     ServerName https://sp-xy.lab.ethernet.edu.et:443
     UseCanonicalName On
     ServerAdmin admin@ethernet.edu.et
@@ -57,6 +55,14 @@ Create `/etc/apache2/sites-available/sp-xy.lab.ethernet.edu.et.conf`. The exampl
 ```
 
 Enable and restart:
+
+If using UFW, allow the SP port only from the Traefik server (example `10.0.0.10`). Ensure no broader firewall rule exposes port 8082:
+
+```bash
+sudo ufw allow from 10.0.0.10 to 10.0.0.20 port 8082 proto tcp
+```
+
+Then create the content and enable the site:
 
 ```bash
 sudo mkdir -p /var/www/html/sp-xy.lab.ethernet.edu.et/secure
@@ -138,7 +144,7 @@ If DNS or Traefik is not ready yet, fetch metadata from the local IdP vhost befo
 
 ```bash
 sudo curl -H 'Host: idp-xy.lab.ethernet.edu.et' \
-  http://127.0.0.1:8081/simplesaml/saml2/idp/metadata.php \
+  http://10.0.0.20:8081/simplesaml/saml2/idp/metadata.php \
   -o /var/cache/shibboleth/idp-metadata.xml
 ```
 
@@ -174,11 +180,11 @@ Generate/view SP metadata:
 curl -k https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/Metadata
 ```
 
-Check the handlers directly on the Apache backend (same-host Traefik example):
+Check the handlers directly from the backend using its private IP:
 
 ```bash
-curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://127.0.0.1:8082/Shibboleth.sso/Metadata
-curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://127.0.0.1:8082/Shibboleth.sso/DiscoFeed
+curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://10.0.0.20:8082/Shibboleth.sso/Metadata
+curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://10.0.0.20:8082/Shibboleth.sso/DiscoFeed
 ```
 
 Download/save it and register it in SimpleSAMLphp IdP (`metadata/saml20-sp-remote.php`), e.g.:
@@ -223,9 +229,10 @@ sudo tail -f /var/log/shibboleth/shibd.log
 sudo tail -f /var/log/apache2/sp-error.log
 ```
 
-## 9. Single-server / Traefik notes
+## 9. Remote Traefik notes
 
-- Traefik owns ports 80/443; Apache SP vhost must stay on `127.0.0.1:8082`.
+- Traefik runs on a separate server and owns public ports 80/443. Apache SP listens on the backend private IP at port 8082.
+- Allow port 8082 through the backend firewall only from the Traefik server's private IP; do not expose it to the public Internet.
 - With TLS offload, the public `ServerName` and metadata use HTTPS while the HTTP backend requires `handlerSSL="false"`.
 - If you see redirect/cookie issues, verify `X-Forwarded-Proto` is passed and `cookieProps="https"`.
-- For multi-SP deployments on the same host, use separate vhosts/ports and Traefik routers.
+- For multi-SP deployments on the backend, use separate vhosts/ports and Traefik routers.
