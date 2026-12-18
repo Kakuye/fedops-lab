@@ -187,26 +187,9 @@ curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://10.0.0.20:8082/Shibboleth.sso/M
 curl -H 'Host: sp-xy.lab.ethernet.edu.et' http://10.0.0.20:8082/Shibboleth.sso/DiscoFeed
 ```
 
-Download/save it and register it in SimpleSAMLphp IdP (`metadata/saml20-sp-remote.php`), e.g.:
+Import the complete metadata XML into the SimpleSAMLphp IdP using its metadata converter/admin tool, then save the converted entry in `metadata/saml20-sp-remote.php`. This preserves the SP's endpoints and signing/encryption certificates (the `KeyDescriptor` entries). Do not register only the ACS, SLO, and NameID format: those omit the keys needed to validate signed messages and encrypt assertions.
 
-```php
-<?php
-$metadata['https://sp-xy.lab.ethernet.edu.et/shibboleth'] = [
-  'AssertionConsumerService' => [[
-    'index' => 1,
-    'isDefault' => true,
-    'Location' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SAML2/POST',
-    'Binding' => 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST',
-  ]],
-  'SingleLogoutService' => [[
-    'Location' => 'https://sp-xy.lab.ethernet.edu.et/Shibboleth.sso/SLO/Redirect',
-    'Binding' => 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect',
-  ]],
-  'NameIDFormat' => 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient',
-];
-```
-
-(Prefer importing the full SP metadata using SSP metadata converter/admin tools in real setups.)
+If you maintain the PHP metadata by hand, include a `keys` entry containing both the signing and encryption X.509 certificates from the SP metadata available at `/Shibboleth.sso/Metadata`, along with the endpoint and NameID settings. Keep the metadata current when the SP certificates rotate.
 
 ## 8. Restart and test
 

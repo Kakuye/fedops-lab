@@ -28,14 +28,20 @@ sudo php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=compose
 ## 3. Install SimpleSAMLphp
 
 ```bash
-sudo mkdir -p /var/simplesamlphp/{cert,config,metadata,data,log}
+sudo mkdir -p /var/simplesamlphp/{cert,config,metadata,data,log,cache,tmp}
 cd /var/simplesamlphp
-sudo composer require simplesamlphp/simplesamlphp --update-no-dev
-sudo composer require simplesamlphp/simplesamlphp-module-ldap --update-no-dev
+export COMPOSER_ALLOW_SUPERUSER=1
+sudo -E composer config allow-plugins.simplesamlphp/composer-module-installer true
+sudo -E composer config allow-plugins.simplesamlphp/composer-xmlprovider-installer true
+sudo -E composer require simplesamlphp/simplesamlphp --update-no-dev
+sudo -E composer require simplesamlphp/simplesamlphp-module-ldap --update-no-dev
+ls vendor/simplesamlphp/simplesamlphp/modules/ldap
 sudo cp vendor/simplesamlphp/simplesamlphp/config/config.php.dist config/config.php
 sudo cp vendor/simplesamlphp/simplesamlphp/metadata/saml20-idp-hosted.php.dist metadata/saml20-idp-hosted.php
 sudo chown -R www-data:www-data /var/simplesamlphp
 ```
+
+The Composer plugin settings allow SimpleSAMLphp modules to be linked into the installation. Alternatively, run Composer as a non-root user.
 
 ## 4. Apache vhost (private network behind remote Traefik)
 
@@ -101,6 +107,7 @@ Edit `/var/simplesamlphp/config/config.php` (key settings):
 ```php
 'baseurlpath' => 'https://idp-xy.lab.ethernet.edu.et/simplesaml/',
 'certdir' => '/var/simplesamlphp/cert/',
+'metadatadir' => '/var/simplesamlphp/metadata',
 'loggingdir' => '/var/simplesamlphp/log/',
 'datadir' => '/var/simplesamlphp/data/',
 'tempdir' => '/var/simplesamlphp/tmp/',
